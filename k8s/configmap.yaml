@@ -1,0 +1,38 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: payments-config
+  labels:
+    app.kubernetes.io/name: payments
+data:
+  SERVER_PORT: "8080"
+  ENV: "production"
+  RATE_LIMIT_PER_SEC: "1000"
+  RATE_LIMIT_BURST: "50"
+
+  REDIS_ADDR: "redis:6379"
+  REDIS_DB: "0"
+  REDIS_POOL_SIZE: "100"
+
+  POSTGRES_MAX_OPEN_CONNS: "50"
+  POSTGRES_MAX_IDLE_CONNS: "10"
+
+  KAFKA_BROKERS: "kafka:9092"
+  KAFKA_PAYMENT_TOPIC: "payment-events"
+  KAFKA_CONSUMER_GROUP: "payment-consumers"
+  KAFKA_DLQ_TOPIC: "payment-events-dlq"
+  KAFKA_NUM_PARTITIONS: "32"
+
+  BANK_BASE_URL: "https://api.bank.example.com"
+  BANK_TIMEOUT_SEC: "5"
+  CB_MAX_FAILURES: "5"
+  BANK_RATE_LIMIT: "5000"
+
+  WALLET_MAX_BALANCE_CENTS: "10000000"
+
+  # Postgres connection pieces (DSN built from these by the migration job)
+  POSTGRES_HOST: "postgres"
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: "payments"
+  POSTGRES_USER: "payments"
+  POSTGRES_SSLMODE: "disable"

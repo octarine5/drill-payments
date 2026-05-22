@@ -1,0 +1,103 @@
+---
+# ConfigMap holding the SQL files from migrations/. Update via:
+#   kubectl create configmap payments-migrations \
+#     --from-file=migrations/ --dry-run=client -o yaml > k8s/migrations-job.yaml
+# The inline copy below mirrors the repo's migrations/ for one-shot deploys.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: payments-migrations
+  labels:
+    app.kubernetes.io/name: payments
+data:
+  001_create_payments.sql: |
+    -- Migration: Create payments table
+    -- Payment records stored in PostgreSQL as the audit ledger (ACID compliance)
+
+    CREATE TABLE IF NOT EXISTS payments (
+        id                VARCHAR(36) PRIMARY KEY,
+        idempotency_key   VARCHAR(64) NOT NULL UNIQUE,
+        buyer_id          VARCHAR(64) NOT NULL,
+        seller_id         VARCHAR(64) NOT NULL,
+        amount            BIGINT NOT NULL CHECK (amount > 0),
+        currency          VARCHAR(3) NOT NULL DEFAULT 'USD',
+        status            VARCHAR(20) NOT NULL DEFAULT 'CREATED',
+        method            VARCHAR(20) NOT NULL,
+        card_token_id     VARCHAR(128),
+        bank_reference_id VARCHAR(128),
+        failure_reason    TEXT,
+        created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_payments_buyer_id     ON payments(buyer_id);
+    CREATE INDEX IF NOT EXISTS idx_payments_seller_id    ON payments(seller_id);
+    CREATE INDEX IF NOT EXISTS idx_payments_status       ON payments(status);
+    CREATE INDEX IF NOT EXISTS idx_payments_created_at   ON payments(created_at);
+    CREATE INDEX IF NOT EXISTS idx_payments_idempotency  ON payments(idempotency_key);
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: payments-migrate
+  labels:
+    app.kubernetes.io/name: payments
+    app.kubernetes.io/component: migration
+spec:
+  backoffLimit: 5
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: payments
+        app.kubernetes.io/component: migration
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: migrate
+          image: postgres:16-alpine
+          env:
+            - name: PGHOST
+              valueFrom:
+                configMapKeyRef: { name: payments-config, key: POSTGRES_HOST }
+            - name: PGPORT
+              valueFrom:
+                configMapKeyRef: { name: payments-config, key: POSTGRES_PORT }
+            - name: PGUSER
+              valueFrom:
+                configMapKeyRef: { name: payments-config, key: POSTGRES_USER }
+            - name: PGDATABASE
+              valueFrom:
+                configMapKeyRef: { name: payments-config, key: POSTGRES_DB }
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef: { name: payments-secrets, key: POSTGRES_PASSWORD }
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -euo pipefail
+              echo "waiting for postgres at $PGHOST:$PGPORT..."
+              until pg_isready -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE"; do
+                sleep 2
+              done
+              echo "applying migrations..."
+              for f in $(ls /migrations/*.sql | sort); do
+                echo "==> $f"
+                psql -v ON_ERROR_STOP=1 -f "$f"
+              done
+              echo "migrations complete"
+          volumeMounts:
+            - name: sql
+              mountPath: /migrations
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+      volumes:
+        - name: sql
+          configMap:
+            name: payments-migrations

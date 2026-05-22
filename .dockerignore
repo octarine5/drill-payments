@@ -1,0 +1,34 @@
+# VCS
+.git
+.gitignore
+
+# Editor / OS
+.vscode
+.idea
+.DS_Store
+
+# Build artifacts
+bin/
+dist/
+*.exe
+*.test
+*.out
+coverage.*
+
+# Docs / planning (not needed in image)
+*.md
+DESIGN_EVALUATION.md
+IMPLEMENTATION_PLAN.md
+TRACE_LOG.md
+DEPLOY.md
+
+# K8s manifests
+k8s/
+
+# Tests / local-only
+test/
+**/*_test.go
+
+# Local env
+.env
+.env.*
